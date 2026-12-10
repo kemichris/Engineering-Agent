@@ -1,17 +1,39 @@
+import os
 import requests
 
+from dotenv import load_dotenv
 
-# Executes GitHub operations
+load_dotenv()
+
+GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")
+
+GITHUB_BASE_URL = "https://api.github.com"
+
+
+# Centralised GitHub request headers.
+def get_github_headers():
+
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+
+    if GITHUB_TOKEN:
+        headers["Authorization"] = f"Bearer {GITHUB_TOKEN}"
+
+    return headers
+
+
+# Executes GitHub operations.
 def get_repository_info(repo_name):
-    url = f"https://api.github.com/repos/{repo_name}"
+
+    url = f"{GITHUB_BASE_URL}/repos/{repo_name}"
 
     try:
-        response = requests.get(url, timeout=15)
+        response = requests.get(url, headers=get_github_headers(), timeout=15)
 
-        # Raise an exception for unsuccessful HTTP responses
         response.raise_for_status()
 
-        # Convert GitHub's JSON response into a Python dictionary
         data = response.json()
 
         return {
@@ -25,6 +47,7 @@ def get_repository_info(repo_name):
         }
 
     except requests.exceptions.HTTPError as error:
+
         if response.status_code == 404:
             return {"error": "Repository not found."}
 
@@ -41,16 +64,23 @@ def get_repository_info(repo_name):
 
 
 def get_repository_issues(repo_name, state="open", per_page=10, page=1):
-    url = f"https://api.github.com/repos/{repo_name}/issues"
+
+    url = f"{GITHUB_BASE_URL}/repos/{repo_name}/issues"
 
     try:
         issues = []
         current_page = page
 
         while len(issues) < per_page:
+
             response = requests.get(
                 url,
-                params={"state": state, "per_page": per_page, "page": current_page},
+                headers=get_github_headers(),
+                params={
+                    "state": state,
+                    "per_page": per_page,
+                    "page": current_page,
+                },
                 timeout=15,
             )
 
@@ -58,14 +88,12 @@ def get_repository_issues(repo_name, state="open", per_page=10, page=1):
 
             data = response.json()
 
-            # Stop if GitHub has no more results
             if not data:
                 break
 
-            # Process each record on the current page
             for issue in data:
 
-                # Skip pull requests
+                # Skip pull requests.
                 if issue.get("pull_request"):
                     continue
 
@@ -83,16 +111,15 @@ def get_repository_issues(repo_name, state="open", per_page=10, page=1):
 
                 issues.append(issue_data)
 
-                # Stop when we have enough actual issues
                 if len(issues) >= per_page:
                     break
 
-            # Move to the next GitHub page
             current_page += 1
 
         return issues
 
     except requests.exceptions.HTTPError as error:
+
         if response.status_code == 404:
             return {"error": "Repository not found."}
 
@@ -109,10 +136,11 @@ def get_repository_issues(repo_name, state="open", per_page=10, page=1):
 
 
 def get_issue_details(repo_name, issue_number):
-    url = f"https://api.github.com/repos/{repo_name}/issues/{issue_number}"
+
+    url = f"{GITHUB_BASE_URL}/repos/{repo_name}/issues/{issue_number}"
 
     try:
-        response = requests.get(url, timeout=15)
+        response = requests.get(url, headers=get_github_headers(), timeout=15)
 
         response.raise_for_status()
 
@@ -135,6 +163,7 @@ def get_issue_details(repo_name, issue_number):
         }
 
     except requests.exceptions.HTTPError as error:
+
         if response.status_code == 404:
             return {"error": "Repository or issue not found."}
 
@@ -151,16 +180,20 @@ def get_issue_details(repo_name, issue_number):
 
 
 def get_issue_comments(repo_name, issue_number):
-    url = f"https://api.github.com/repos/{repo_name}/issues/{issue_number}/comments"
+
+    url = f"{GITHUB_BASE_URL}/repos/{repo_name}/issues/" f"{issue_number}/comments"
+
     comments = []
 
     try:
-        response = requests.get(url, timeout=15)
+        response = requests.get(url, headers=get_github_headers(), timeout=15)
+
         response.raise_for_status()
 
         data = response.json()
 
         for comment in data:
+
             comments.append(
                 {
                     "comment_id": comment.get("id"),
@@ -175,6 +208,7 @@ def get_issue_comments(repo_name, issue_number):
         return comments
 
     except requests.exceptions.HTTPError as error:
+
         if response.status_code == 404:
             return {"error": "Repository or issue not found."}
 
@@ -191,5 +225,7 @@ def get_issue_comments(repo_name, issue_number):
 
 
 if __name__ == "__main__":
+
     result = get_issue_comments("facebook/react", 38183)
+
     print(result)

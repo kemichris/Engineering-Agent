@@ -1,16 +1,25 @@
+
 import json
 from pydantic import BaseModel, Field
 
 from openai_client import client
 
- 
+
 class EvaluationResult(BaseModel):
     score: int = Field(default=0, ge=0, le=100)
     reason: str
+
     missing_requirements: list[str] = Field(default_factory=list)
+
     unsupported_claims: list[str] = Field(default_factory=list)
-    
-    
+
+    overgeneralisations: list[str] = Field(default_factory=list)
+
+    unqualified_interpretations: list[str] = Field(default_factory=list)
+
+    valid_interpretations: list[str] = Field(default_factory=list)
+
+    suggested_corrections: list[str] = Field(default_factory=list)
 
 
 def evaluate_task(task, request, evidence, output):
@@ -37,25 +46,66 @@ def evaluate_task(task, request, evidence, output):
         '4. Identify requirements that are missing, incomplete, or '
         'only partially satisfied.\n\n'
 
-        '5. Identify unsupported claims, fabricated information, '
-        'or conclusions that cannot be established from the evidence.\n\n'
+        '5. Distinguish between factual claims and interpretations.\n\n'
 
-        '6. Assign an objective score between 0 and 100 based on '
-        'how completely and accurately the output satisfies the task.\n\n'
+        '6. A factual claim must be directly supported by the supplied '
+        'evidence. If it cannot be established from the evidence, identify '
+        'it as an unsupported claim.\n\n'
+
+        '7. Allow reasonable interpretations when they are grounded in '
+        'specific evidence and clearly communicated as interpretations, '
+        'rather than established facts. Do not reject an interpretation '
+        'merely because the evidence does not explicitly state the '
+        'interpretation itself.\n\n'
+
+        '8. Identify overgeneralisations when the output makes a conclusion '
+        'broader than the available evidence justifies. For example, evidence '
+        'from one issue should not automatically support a conclusion about '
+        'an entire codebase or project.\n\n'
+
+        '9. Identify unqualified interpretations when the output presents '
+        'an inference or possible explanation as an established fact without '
+        'appropriate qualification.\n\n'
+
+        '10. Record valid interpretations separately. A valid interpretation '
+        'must have a reasonable connection to the evidence and must not '
+        'claim more than the evidence supports.\n\n'
+
+        '11. When identifying an unsupported claim, overgeneralisation, '
+        'or unqualified interpretation, suggest a specific evidence-based '
+        'correction whenever possible. Do not merely repeat the problem. '
+        'Explain how the claim could be narrowed, qualified, or replaced.\n\n'
+
+        '12. Do not invent missing evidence to make a suggested correction '
+        'appear stronger.\n\n'
 
         'SCORING GUIDELINES:\n'
 
-        '90-100: All requirements are satisfied with strong supporting evidence.\n'
-        '80-89: Requirements are substantially satisfied, with only minor issues.\n'
-        '60-79: Some requirements are satisfied, but important gaps remain.\n'
+        '90-100: All requirements are satisfied with strong supporting '
+        'evidence. Interpretations are reasonable and appropriately qualified.\n'
+
+        '80-89: Requirements are substantially satisfied, with only minor '
+        'issues that do not materially undermine the output.\n'
+
+        '60-79: Some requirements are satisfied, but important gaps or '
+        'evidence problems remain.\n'
+
         '30-59: Significant requirements are missing or poorly addressed.\n'
+
         '0-29: The output fails to accomplish the task.\n\n'
 
         'IMPORTANT RESTRICTIONS:\n'
 
         '- Never invent evidence or assume a tool executed successfully.\n'
         '- Never treat the model output itself as proof that an action occurred.\n'
-        '- Do not overlook unsupported claims because the overall answer is good.\n'
+        '- Do not reject a reasonable, evidence-based interpretation simply '
+        'because it is not a directly stated fact.\n'
+        '- Do not accept an unsupported factual claim simply because it is '
+        'phrased confidently.\n'
+        '- Do not overlook serious unsupported claims because the overall '
+        'answer is good.\n'
+        '- Do not penalise an output for appropriately acknowledging '
+        'limitations in the available evidence.\n'
         '- Be objective and consistent in your scoring.\n\n'
 
         'Return your evaluation using the provided structured output schema.'
@@ -79,7 +129,10 @@ def evaluate_task(task, request, evidence, output):
 
         f'TASK OUTPUT:\n{output}\n\n'
 
-        'Evaluate this task using the system instructions.'
+        'Evaluate this task using the system instructions. '
+        'Pay particular attention to the distinction between facts, '
+        'valid interpretations, unsupported claims, and overgeneralisations. '
+        'Provide actionable suggested corrections for identified problems.'
     )
 
     response = client.responses.parse(
@@ -110,11 +163,12 @@ def is_evaluation_acceptable(evaluation):
         evaluation.score >= 80
         and not evaluation.missing_requirements
         and not evaluation.unsupported_claims
+        and not evaluation.overgeneralisations
+        and not evaluation.unqualified_interpretations
     ):
         return True
 
     return False
-
 
 
 if __name__ == "__main__":
